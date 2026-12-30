@@ -1,0 +1,27 @@
+#!/bin/sh
+
+# This file is part of Elpan software.
+#
+# (c) PT Elpan Solusi Digital <https://elpan.io>
+#
+# For the full copyright and license information, please view the LICENSE file
+# that was distributed with this source code.
+
+# shellcheck shell=busybox
+# The satellite daemon with the environment elpan-setup wrote at boot (run by
+# the elpan-satellite service as the elpan-satellite user).
+set -a
+# shellcheck source=/dev/null
+. "${ELPAN_RUN:-/run/elpan}/satellite.env" || exit 1
+set +a
+bin=${ELPAN_BIN:-/usr/local/lib/elpan/elpan-satellite}
+if [ -z "${ELPAN_SATELLITE_ENDPOINT:-}" ]; then
+	# Not configured (no endpoint in the image or satellite.conf): make the
+	# identity, so that the device id and pairing code can be read off the
+	# card (elpan/identity.txt), tell the monitor, and wait. Registering
+	# starts after satellite.conf names an endpoint and the box restarts.
+	# (The marker is elpan-setup's, made writable for this user.)
+	"$bin" id >"${ELPAN_RUN:-/run/elpan}/unconfigured" 2>&1
+	exec sleep 2147483647
+fi
+exec "$bin" run

@@ -1,0 +1,284 @@
+#!/bin/sh
+
+# This file is part of Elpan software.
+#
+# (c) PT Elpan Solusi Digital <https://elpan.io>
+#
+# For the full copyright and license information, please view the LICENSE file
+# that was distributed with this source code.
+
+# shellcheck shell=busybox
+# Boot-time setup of the appliance (the elpan-setup service, boot runlevel,
+# before the network and the satellite): read satellite.conf from the card,
+# put the satellite binary and its identity in RAM, and turn on Wi-Fi and
+# SSH only when satellite.conf asks for them. Writes the satellite's
+# environment to /run/elpan/satellite.env.
+#
+# Nothing here writes to the card except, once, an SSH host key when SSH is
+# enabled.
+. /usr/local/libexec/elpan/lib.sh
+
+# ELPAN_SETUP_TEST=1 (a container test): leave the host-wide things alone
+# (hostname, root's password, sysctl, packages).
+TEST=${ELPAN_SETUP_TEST:-}
+
+CARD=$(card_dir) || { warn "no card with elpan/VERSION is mounted under /media"; exit 1; }
+mkdir -p "$ELPAN_RUN/card-state"
+chmod 0755 "$ELPAN_RUN"
+
+# The card stays read-only; the initramfs may have mounted it read-write.
+if [ -z "$TEST" ] && [ "${ELPAN_CARD_NOREMOUNT:-}" != 1 ]; then
+	mount -o remount,ro,noatime "$CARD" 2>/dev/null || warn "cannot remount $CARD read-only"
+fi
+
+# --- the clock -------------------------------------------------------------
+# A Pi has no RTC. Until NTP answers, start from the newest of the image's
+# build time and the card's own files (the last identity or binary written),
+# which is closer to the truth than 1970 and lets TLS to the central server
+# work for the satellite's Date check. The kernel still says unsynchronised.
+floor=${ELPAN_BUILD_EPOCH:-0}
+newest=$(find "$CARD/elpan" -type f -exec stat -c %Y {} + 2>/dev/null | sort -n | tail -n 1)
+[ -n "$newest" ] && [ "$newest" -gt "$floor" ] && floor=$newest
+if [ -z "$TEST" ] && [ "$(date +%s)" -lt "$floor" ]; then
+	date -s "@$floor" >/dev/null && log "clock set to $(date -u '+%Y-%m-%d %H:%M:%S') UTC until NTP answers"
+fi
+
+# --- satellite.conf ----------------------------------------------------------
+known="ELPAN_SATELLITE_ENDPOINT ELPAN_SATELLITE_CA_FILE ELPAN_SATELLITE_LOG WIFI_SSID WIFI_PSK WIFI_COUNTRY HOSTNAME SSH_AUTHORIZED_KEY AUTO_UPDATE"
+for k in $(conf_keys); do
+	case " $known " in
+	*" $k "*) ;;
+	*) warn "satellite.conf: ignoring unknown setting $k" ;;
+	esac
+done
+
+# The endpoint: satellite.conf's, else the one built into the image. A
+# generic image has none: the box is then "not configured" (the LED says
+# so, elpan/identity.txt too) and does not register until satellite.conf
+# names one.
+endpoint=$(conf_get ELPAN_SATELLITE_ENDPOINT) || endpoint=${ELPAN_DEFAULT_ENDPOINT:-}
+endpoint=${endpoint%/}
+case "$endpoint" in
+https://* | http://*) ;;
+"") ;;
+*)
+	warn "satellite.conf: ELPAN_SATELLITE_ENDPOINT \"$endpoint\" is not an http(s) URL; using ${ELPAN_DEFAULT_ENDPOINT:-none}"
+	endpoint=${ELPAN_DEFAULT_ENDPOINT:-}
+	;;
+esac
+rm -f "$ELPAN_RUN/unconfigured"
+if [ -z "$endpoint" ]; then
+	warn "no endpoint: set ELPAN_SATELLITE_ENDPOINT=https://… in satellite.conf on the card (the operator gives the address); not registering until then"
+	: >"$ELPAN_RUN/unconfigured"
+	unconfigured=1
+fi
+
+# --- hostname, root ----------------------------------------------------------
+if [ -z "$TEST" ]; then
+	if h=$(conf_get HOSTNAME); then
+		if echo "$h" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$'; then
+			echo "$h" >/etc/hostname
+		else
+			warn "satellite.conf: HOSTNAME \"$h\" is not a valid host name; keeping $(cat /etc/hostname)"
+		fi
+	fi
+	# Alpine's root has an empty password: lock it (a box in someone's home,
+	# with a keyboard and a screen in reach). SSH, when enabled, is by key.
+	sed -i 's/^root:[^:]*:/root:*:/' /etc/shadow
+fi
+
+# --- the satellite's user ----------------------------------------------------
+if ! id "$ELPAN_USER" >/dev/null 2>&1; then
+	addgroup -S "$ELPAN_USER" 2>/dev/null
+	adduser -S -D -H -h "$ELPAN_STATE" -s /sbin/nologin -G "$ELPAN_USER" -g "Elpan satellite" "$ELPAN_USER"
+fi
+gid=$(id -g "$ELPAN_USER")
+if [ -z "$TEST" ]; then
+	# icmp checks use an unprivileged ping socket.
+	sysctl -q -w net.ipv4.ping_group_range="$gid $gid" 2>/dev/null || warn "cannot allow ping sockets"
+fi
+
+# --- the binary ----------------------------------------------------------------
+# The card's copy (the newest that ran well here; elpan-update replaces it),
+# or the .new a power cut left behind.
+installed=
+for src in "$CARD/elpan/elpan-satellite" "$CARD/elpan/elpan-satellite.new"; do
+	[ -s "$src" ] || continue
+	mkdir -p "${ELPAN_BIN%/*}"
+	cp "$src" "$ELPAN_BIN.tmp" && chmod 0755 "$ELPAN_BIN.tmp" && mv -f "$ELPAN_BIN.tmp" "$ELPAN_BIN"
+	if v=$("$ELPAN_BIN" version 2>/dev/null) && [ -n "$v" ]; then
+		installed=$src
+		log "satellite binary from ${src#"$CARD"/}: $v"
+		break
+	fi
+	warn "${src#"$CARD"/} does not run here"
+done
+[ -n "$installed" ] || { warn "no runnable satellite binary on the card"; exit 1; }
+
+# --- the device id -------------------------------------------------------------
+# rpi-<serial>-<mac> from the device tree. A board where that cannot be read
+# falls back to a generated id (kept with the identity on the card).
+kind=rpi
+if device=$("$ELPAN_BIN" device-id --rpi ${ELPAN_DT_ROOT:+--root "$ELPAN_DT_ROOT"} 2>"$ELPAN_RUN/device-id.err"); then
+	log "device id $device"
+else
+	warn "cannot read the Pi's device id ($(cat "$ELPAN_RUN/device-id.err")); using a generated one"
+	kind=oci
+	device=
+fi
+
+# --- the identity ----------------------------------------------------------------
+# The state directory is in RAM. Restore what makes this the same satellite
+# from the card; the monitor writes it back when the satellite changes it.
+# Nothing on the card means a new device, which registers and waits to be
+# approved.
+mkdir -p "$ELPAN_STATE"
+restored=
+for f in $ELPAN_IDENTITY_FILES; do
+	src=$(card_file "elpan/state/$f") || continue
+	[ -f "$ELPAN_STATE/$f" ] && continue
+	case "$f" in
+	secret)
+		# A malformed secret would stop the satellite from starting; without
+		# one it makes a new secret (a new device, to be approved again).
+		if ! tr -d '\n' <"$src" | grep -Eq '^[A-Za-z0-9_-]{43}$'; then
+			warn "the card's secret is malformed; this is a new device"
+			continue
+		fi
+		;;
+	esac
+	cp "$src" "$ELPAN_STATE/$f"
+	cp "$src" "$ELPAN_RUN/card-state/$f"
+	restored="$restored $f"
+done
+chown -R "$ELPAN_USER:$ELPAN_USER" "$ELPAN_STATE"
+# The marker is the satellite's to fill in (with `elpan-satellite id`).
+[ -n "${unconfigured:-}" ] && chown "$ELPAN_USER:$ELPAN_USER" "$ELPAN_RUN/unconfigured"
+chmod 0700 "$ELPAN_STATE"
+for f in secret credential_hash registration.json; do
+	[ -f "$ELPAN_STATE/$f" ] && chmod 0600 "$ELPAN_STATE/$f"
+done
+if [ -n "$restored" ]; then
+	log "identity restored from the card:$restored"
+else
+	log "no identity on the card: a new device"
+fi
+
+# --- Wi-Fi -------------------------------------------------------------------------
+# Only when satellite.conf names a network; the packages come from the card.
+if [ -z "$TEST" ] && ssid=$(conf_get WIFI_SSID) && [ -n "$ssid" ]; then
+	psk=$(conf_get WIFI_PSK) || psk=
+	country=$(conf_get WIFI_COUNTRY) || country=
+	if apk add --quiet --no-network wpa_supplicant wpa_supplicant-openrc; then
+		mkdir -p /etc/wpa_supplicant
+		umask 077
+		{
+			echo "ctrl_interface=/run/wpa_supplicant"
+			echo "update_config=0"
+			if echo "$country" | grep -Eq '^[A-Za-z]{2}$'; then
+				echo "country=$(echo "$country" | tr '[:lower:]' '[:upper:]')"
+			fi
+			echo "network={"
+			# The SSID in hex: any characters are fine.
+			echo "	ssid=$(printf '%s' "$ssid" | od -An -tx1 | tr -d ' \n')"
+			if [ -z "$psk" ]; then
+				echo "	key_mgmt=NONE"
+			elif echo "$psk" | grep -Eq '^[0-9A-Fa-f]{64}$'; then
+				echo "	psk=$psk"
+				echo "	key_mgmt=WPA-PSK WPA-PSK-SHA256"
+			elif printf '%s' "$psk" | grep -q '"' || [ "${#psk}" -lt 8 ] || [ "${#psk}" -gt 63 ]; then
+				warn "satellite.conf: WIFI_PSK must be 8 to 63 characters without a double quote (or 64 hex digits)"
+			else
+				echo "	psk=\"$psk\""
+				echo "	key_mgmt=WPA-PSK WPA-PSK-SHA256 SAE"
+				echo "	ieee80211w=1"
+			fi
+			echo "}"
+		} >/etc/wpa_supplicant/wpa_supplicant.conf
+		umask 022
+		echo 'wpa_supplicant_args=""' >/etc/conf.d/wpa_supplicant
+		rc-update -q add wpa_supplicant default
+		log "Wi-Fi enabled for \"$ssid\""
+	else
+		warn "cannot install wpa_supplicant from the card"
+	fi
+fi
+
+# --- SSH -----------------------------------------------------------------------------
+# Off unless satellite.conf has SSH_AUTHORIZED_KEY: root, that key only.
+if [ -z "$TEST" ] && key=$(conf_get SSH_AUTHORIZED_KEY) && [ -n "$key" ]; then
+	case "$key" in
+	ssh-* | ecdsa-* | sk-*)
+		if apk add --quiet --no-network openssh-server openssh-server-common-openrc; then
+			mkdir -p /root/.ssh /etc/ssh/sshd_config.d
+			chmod 0700 /root/.ssh
+			printf '%s\n' "$key" >/root/.ssh/authorized_keys
+			chmod 0600 /root/.ssh/authorized_keys
+			cat >/etc/ssh/sshd_config.d/elpan.conf <<-'EOF'
+				# elpan-satellite: root by key only (SSH_AUTHORIZED_KEY in satellite.conf)
+				HostKey /etc/ssh/ssh_host_ed25519_key
+				PermitRootLogin prohibit-password
+				PasswordAuthentication no
+				KbdInteractiveAuthentication no
+				AuthorizedKeysFile .ssh/authorized_keys
+			EOF
+			echo 'key_types_to_generate="ed25519"' >/etc/conf.d/sshd
+			# One host key for the life of the card, so that clients do not
+			# warn after every reboot: made once and kept on the card.
+			hk=/etc/ssh/ssh_host_ed25519_key
+			if src=$(card_file elpan/ssh/ssh_host_ed25519_key) && pub=$(card_file elpan/ssh/ssh_host_ed25519_key.pub); then
+				cp "$src" "$hk" && cp "$pub" "$hk.pub"
+				chmod 0600 "$hk"
+			else
+				ssh-keygen -q -t ed25519 -N '' -f "$hk"
+				if card_begin; then
+					card_put "$hk" elpan/ssh/ssh_host_ed25519_key && card_put "$hk.pub" elpan/ssh/ssh_host_ed25519_key.pub
+					card_end
+				fi
+			fi
+			rc-update -q add sshd default
+			log "SSH enabled for root with the key from satellite.conf"
+		else
+			warn "cannot install openssh-server from the card"
+		fi
+		;;
+	*)
+		warn "satellite.conf: SSH_AUTHORIZED_KEY does not look like an OpenSSH public key"
+		;;
+	esac
+fi
+
+# --- the satellite's environment -------------------------------------------------------
+ca=
+if c=$(conf_get ELPAN_SATELLITE_CA_FILE) && [ -n "$c" ]; then
+	# A path on the card (elpan/lab-ca.pem), or an absolute one.
+	case "$c" in
+	/*) ca=$c ;;
+	*) ca="$CARD/$c" ;;
+	esac
+	[ -r "$ca" ] || { warn "satellite.conf: ELPAN_SATELLITE_CA_FILE $ca is not readable"; ca=; }
+fi
+loglevel=$(conf_get ELPAN_SATELLITE_LOG) || loglevel=
+
+q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+{
+	echo "# written by elpan-setup at boot from the image and satellite.conf"
+	echo "ELPAN_SATELLITE_ENDPOINT=$(q "$endpoint")"
+	echo "ELPAN_SATELLITE_KIND=$kind"
+	[ -n "$device" ] && echo "ELPAN_SATELLITE_DEVICE=$(q "$device")"
+	echo "ELPAN_SATELLITE_STATE=$(q "$ELPAN_STATE")"
+	echo "ELPAN_SATELLITE_HEALTH=$(q "$ELPAN_HEALTH")"
+	[ -n "$ca" ] && echo "ELPAN_SATELLITE_CA_FILE=$(q "$ca")"
+	[ -n "$loglevel" ] && echo "ELPAN_SATELLITE_LOG=$(q "$loglevel")"
+} >"$ELPAN_RUN/satellite.env.tmp"
+chmod 0644 "$ELPAN_RUN/satellite.env.tmp"
+mv -f "$ELPAN_RUN/satellite.env.tmp" "$ELPAN_RUN/satellite.env"
+
+auto=$(conf_get AUTO_UPDATE) || auto=yes
+case "$auto" in
+no | off | 0 | false) echo no >"$ELPAN_RUN/auto-update" ;;
+*) echo yes >"$ELPAN_RUN/auto-update" ;;
+esac
+
+log "endpoint ${endpoint:-none (not configured)}, kind $kind${device:+, device $device}"
+exit 0

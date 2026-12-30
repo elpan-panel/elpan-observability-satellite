@@ -1,0 +1,253 @@
+#!/bin/sh
+
+# This file is part of Elpan software.
+#
+# (c) PT Elpan Solusi Digital <https://elpan.io>
+#
+# For the full copyright and license information, please view the LICENSE file
+# that was distributed with this source code.
+
+# shellcheck shell=busybox
+# elpan-update: the satellite binary from the published image.
+#
+#   elpan-update [--force]       on the box: fetch the newest binary for this
+#                                board, and if it differs from the running
+#                                one, install it in RAM, restart the
+#                                satellite, and once it answers its health
+#                                check, write it to the card so the next boot
+#                                starts from it. (The monitor runs this daily.)
+#   elpan-update fetch ARCH DIR  fetch the binary for ARCH (armhf, aarch64,
+#                                x86_64) into DIR/elpan-satellite and print
+#                                its version (the image build uses this)
+#
+# The binary comes from ghcr.io/elpan-panel/elpan-satellite:latest through
+# the registry's anonymous API: a pull token, the manifest list, the
+# platform's manifest, its layers. Every manifest and blob is checked against
+# the sha256 digest that names it, over TLS with certificate verification,
+# so what is installed is exactly the published image's /usr/bin/elpan-satellite.
+#
+# Only the satellite is updated this way. The Alpine system runs from RAM
+# and is replaced by flashing a newer image, not by apk upgrades.
+. /usr/local/libexec/elpan/lib.sh
+
+REGISTRY=${ELPAN_REGISTRY:-ghcr.io}
+REPOSITORY=${ELPAN_REPOSITORY:-elpan-panel/elpan-satellite}
+TAG=${ELPAN_TAG:-latest}
+RESTART_CMD=${ELPAN_RESTART_CMD:-rc-service elpan-satellite restart}
+HEALTH_WAIT=${ELPAN_UPDATE_HEALTH_WAIT:-120}
+MAX_BLOB=$((64 * 1024 * 1024))
+
+die() {
+	warn "update: $*"
+	exit 1
+}
+
+# get URL OUT [HEADER...]: GET over HTTPS (busybox wget, which verifies the
+# certificate and the name), following redirects.
+get() {
+	case $# in
+	2) wget -q -T 60 -O "$2" "$1" ;;
+	3) wget -q -T 60 -O "$2" --header "$3" "$1" ;;
+	*) wget -q -T 60 -O "$2" --header "$3" --header "$4" "$1" ;;
+	esac
+}
+
+sha256() { sha256sum "$1" | cut -d' ' -f1; }
+
+# verify FILE DIGEST: the content's sha256 is the digest that named it.
+verify() {
+	local want="${2#sha256:}"
+	[ "$want" != "$2" ] || die "unsupported digest $2"
+	[ "$(sha256 "$1")" = "$want" ] || die "digest mismatch for $2"
+}
+
+# oneline FILE: the JSON on one line, without whitespace outside strings
+# (none of the values read here contains whitespace).
+oneline() { tr -d ' \t\r\n' <"$1"; }
+
+# platform ARCH: the OCI platform of an apk architecture.
+platform() {
+	case "$1" in
+	armhf) echo "arm v6" ;;
+	armv7) echo "arm v7" ;;
+	aarch64) echo "arm64 -" ;;
+	x86_64) echo "amd64 -" ;;
+	*) return 1 ;;
+	esac
+}
+
+# elf_ok FILE ARCH: an ELF executable for ARCH (e_machine), so that a binary
+# for another board is refused before it is run.
+elf_ok() {
+	local magic machine
+	magic=$(od -An -N4 -tx1 "$1" | tr -d ' ')
+	[ "$magic" = 7f454c46 ] || return 1
+	machine=$(od -An -j18 -N2 -tx1 "$1" | tr -d ' ')
+	case "$2:$machine" in
+	armhf:2800 | armv7:2800 | aarch64:b700 | x86_64:3e00) return 0 ;;
+	esac
+	return 1
+}
+
+# fetch ARCH DIR: DIR/elpan-satellite and DIR/version.
+fetch() {
+	local arch="$1" dir="$2" plat variant tmp token digest cfg layers
+	p=$(platform "$arch") || die "unknown architecture $arch"
+	# shellcheck disable=SC2086
+	set -- $p
+	plat=$1
+	variant=$2
+	tmp=$(mktemp -d) || die "no temporary directory"
+	# shellcheck disable=SC2064
+	trap "rm -rf '$tmp'" EXIT
+
+	get "https://$REGISTRY/token?scope=repository:$REPOSITORY:pull&service=$REGISTRY" "$tmp/token" ||
+		die "cannot get a pull token from $REGISTRY"
+	token=$(oneline "$tmp/token" | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
+	[ -n "$token" ] || die "no token in the answer of $REGISTRY"
+	auth="Authorization: Bearer $token"
+
+	get "https://$REGISTRY/v2/$REPOSITORY/manifests/$TAG" "$tmp/index" "$auth" \
+		"Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json" ||
+		die "cannot fetch $REGISTRY/$REPOSITORY:$TAG"
+
+	# One manifest per line; the one for this platform.
+	digest=$(oneline "$tmp/index" | sed 's/},{/}\n{/g' | awk -v a="$plat" -v v="$variant" '
+		index($0, "\"architecture\":\"" a "\"") && index($0, "\"os\":\"linux\"") &&
+		(v == "-" ? !index($0, "\"variant\":") || index($0, "\"variant\":\"v8\"") : index($0, "\"variant\":\"" v "\"")) {
+			if (match($0, /"digest":"sha256:[0-9a-f]+"/)) { print substr($0, RSTART + 10, RLENGTH - 11); exit }
+		}')
+	[ -n "$digest" ] || die "$REGISTRY/$REPOSITORY:$TAG has no linux/$plat${variant#-} image"
+
+	get "https://$REGISTRY/v2/$REPOSITORY/manifests/$digest" "$tmp/manifest" "$auth" \
+		"Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" ||
+		die "cannot fetch the manifest $digest"
+	verify "$tmp/manifest" "$digest"
+
+	# The config (for the version label) and the layers, in order.
+	cfg=$(oneline "$tmp/manifest" | sed -n 's/.*"config":{[^}]*"digest":"\(sha256:[0-9a-f]*\)".*/\1/p')
+	layers=$(oneline "$tmp/manifest" | sed -n 's/.*"layers":\[\([^]]*\)\].*/\1/p' | sed 's/},{/}\n{/g')
+	[ -n "$layers" ] || die "the manifest $digest lists no layers"
+
+	version=
+	if [ -n "$cfg" ] && get "https://$REGISTRY/v2/$REPOSITORY/blobs/$cfg" "$tmp/config" "$auth"; then
+		verify "$tmp/config" "$cfg"
+		version=$(oneline "$tmp/config" | sed -n 's/.*"org.opencontainers.image.version":"\([^"]*\)".*/\1/p')
+	fi
+
+	mkdir -p "$tmp/root"
+	echo "$layers" | while read -r l; do
+		ld=$(echo "$l" | sed -n 's/.*"digest":"\(sha256:[0-9a-f]*\)".*/\1/p')
+		ls=$(echo "$l" | sed -n 's/.*"size":\([0-9]*\).*/\1/p')
+		lt=$(echo "$l" | sed -n 's/.*"mediaType":"\([^"]*\)".*/\1/p')
+		[ -n "$ld" ] || exit 1
+		[ "${ls:-0}" -le "$MAX_BLOB" ] || { warn "update: layer $ld is too large ($ls bytes)"; exit 1; }
+		case "$lt" in
+		*tar+gzip | *tar.gzip) ;;
+		*) warn "update: layer $ld is $lt, not a gzipped tar"; exit 1 ;;
+		esac
+		get "https://$REGISTRY/v2/$REPOSITORY/blobs/$ld" "$tmp/layer" "$auth" || { warn "update: cannot fetch the layer $ld"; exit 1; }
+		[ "$(sha256 "$tmp/layer")" = "${ld#sha256:}" ] || { warn "update: digest mismatch for $ld"; exit 1; }
+		# Only the binary; a later layer replaces an earlier one's.
+		tar -xzf "$tmp/layer" -C "$tmp/root" usr/bin/elpan-satellite 2>/dev/null ||
+			tar -xzf "$tmp/layer" -C "$tmp/root" ./usr/bin/elpan-satellite 2>/dev/null || true
+		rm -f "$tmp/layer"
+	done || die "cannot fetch the layers of $digest"
+
+	[ -s "$tmp/root/usr/bin/elpan-satellite" ] || die "no /usr/bin/elpan-satellite in $REGISTRY/$REPOSITORY:$TAG for $arch"
+	elf_ok "$tmp/root/usr/bin/elpan-satellite" "$arch" || die "the binary in the $arch image is not an $arch executable"
+
+	mkdir -p "$dir"
+	cp "$tmp/root/usr/bin/elpan-satellite" "$dir/elpan-satellite.tmp" &&
+		chmod 0755 "$dir/elpan-satellite.tmp" &&
+		mv -f "$dir/elpan-satellite.tmp" "$dir/elpan-satellite" || die "cannot write $dir/elpan-satellite"
+	printf '%s\n' "${version:-unknown}" >"$dir/version"
+	printf '%s\n' "$digest" >"$dir/manifest-digest"
+	rm -rf "$tmp"
+	trap - EXIT
+}
+
+# wait_healthy SECONDS: the restarted satellite answers /healthz.
+wait_healthy() {
+	local i=0
+	while [ "$i" -lt "$1" ]; do
+		if ELPAN_SATELLITE_HEALTH=$ELPAN_HEALTH "$ELPAN_BIN" health >/dev/null 2>&1; then
+			return 0
+		fi
+		sleep 5
+		i=$((i + 5))
+	done
+	return 1
+}
+
+update() {
+	local force="$1" arch new card cur v
+	exec 8>"$ELPAN_RUN/update.lock"
+	flock -n 8 || { log "update: another update is running"; return 0; }
+	arch=$(apk --print-arch 2>/dev/null) || arch=${ELPAN_IMAGE_ARCH:-}
+	new="$ELPAN_RUN/update"
+	rm -rf "$new"
+	(fetch "$arch" "$new") || return 1
+	v=$(cat "$new/version")
+
+	if [ "$force" != 1 ] && cmp -s "$new/elpan-satellite" "$ELPAN_BIN"; then
+		log "update: the satellite is up to date ($v)"
+	else
+		cur=$("$ELPAN_BIN" version 2>/dev/null | awk '{ print $2 }')
+		"$new/elpan-satellite" version >/dev/null 2>&1 || { warn "update: the new binary ($v) does not run here"; return 1; }
+		log "update: installing $v (was ${cur:-unknown})"
+		cp "$ELPAN_BIN" "$ELPAN_BIN.prev"
+		cp "$new/elpan-satellite" "$ELPAN_BIN.tmp" && chmod 0755 "$ELPAN_BIN.tmp" && mv -f "$ELPAN_BIN.tmp" "$ELPAN_BIN"
+		# shellcheck disable=SC2086
+		$RESTART_CMD >/dev/null 2>&1 8>&- # the restarted daemon must not inherit the lock
+		if ! wait_healthy "$HEALTH_WAIT"; then
+			warn "update: $v does not answer its health check; going back to ${cur:-the previous binary}"
+			mv -f "$ELPAN_BIN.prev" "$ELPAN_BIN"
+			# shellcheck disable=SC2086
+			$RESTART_CMD >/dev/null 2>&1 8>&- # the restarted daemon must not inherit the lock
+			return 1
+		fi
+		rm -f "$ELPAN_BIN.prev"
+		log "update: running $v"
+	fi
+
+	# The card's copy is what the next boot starts from.
+	card=$(card_dir) || return 0
+	if ! cmp -s "$ELPAN_BIN" "$card/elpan/elpan-satellite"; then
+		local need free
+		need=$(($(stat -c %s "$ELPAN_BIN") / 1024 + 1024))
+		free=$(df -k "$card" | awk 'NR == 2 { print $4 }')
+		if [ "${free:-0}" -lt "$need" ]; then
+			warn "update: not enough space on the card for the new binary (${free}K free)"
+			return 1
+		fi
+		card_begin || return 1
+		if card_put "$ELPAN_BIN" elpan/elpan-satellite; then
+			printf '%s\n' "$v" >"$new/satellite-version"
+			card_put "$new/satellite-version" elpan/satellite-version
+			log "update: $v written to the card"
+		else
+			warn "update: cannot write the binary to the card"
+		fi
+		card_end
+	fi
+	rm -rf "$new"
+}
+
+case "${1:-}" in
+fetch)
+	[ $# -eq 3 ] || die "usage: elpan-update fetch ARCH DIR"
+	fetch "$2" "$3"
+	cat "$3/version"
+	;;
+"" | --auto)
+	update 0
+	;;
+--force)
+	update 1
+	;;
+*)
+	echo "usage: elpan-update [--force] | elpan-update fetch ARCH DIR" >&2
+	exit 2
+	;;
+esac

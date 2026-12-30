@@ -1,0 +1,29 @@
+# The satellite with docker compose or podman compose:
+#   ELPAN_SATELLITE_ENDPOINT=https://obs.example.net docker compose up -d
+#   docker compose exec elpan-satellite elpan-satellite id
+services:
+  elpan-satellite:
+    image: ghcr.io/elpan-panel/elpan-satellite:latest
+    restart: unless-stopped
+    # The host's own network: its IPv6, its resolver.
+    network_mode: host
+    environment:
+      ELPAN_SATELLITE_ENDPOINT: ${ELPAN_SATELLITE_ENDPOINT:?set the central server's URL}
+      # ELPAN_SATELLITE_CA_FILE: /etc/elpan-satellite/ca.pem
+    volumes:
+      # The same volume is the same satellite; without one it refuses to start.
+      - elpan-satellite:/var/lib/elpan-satellite
+      # - ./ca.pem:/etc/elpan-satellite/ca.pem:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "/usr/bin/elpan-satellite", "health"]
+      interval: 2m
+      timeout: 10s
+      start_period: 1m
+    labels:
+      io.containers.autoupdate: registry
+
+volumes:
+  elpan-satellite:

@@ -1,0 +1,17 @@
+#!/sbin/openrc-run
+# The appliance's boot-time setup: satellite.conf, the satellite binary and
+# its identity from the card into RAM, Wi-Fi and SSH when configured.
+
+description="Elpan satellite appliance setup"
+
+depend() {
+	need localmount
+	after modloop modules sysctl swclock
+	before hostname net dhcpcd wpa_supplicant sshd chronyd
+}
+
+start() {
+	ebegin "Setting up the Elpan satellite"
+	/usr/local/libexec/elpan/setup
+	eend $?
+}

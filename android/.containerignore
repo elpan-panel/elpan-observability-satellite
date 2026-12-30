@@ -1,0 +1,3 @@
+# The build image needs nothing from here: never send the signing key or
+# the caches to the build context.
+*

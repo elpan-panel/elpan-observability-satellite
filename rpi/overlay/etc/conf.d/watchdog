@@ -1,0 +1,4 @@
+# The Pi's hardware watchdog (bcm2835_wdt, built into the kernel): the board
+# resets itself when the kernel stops kicking it for 15 s.
+WATCHDOG_OPTS="-T 15 -t 5"
+WATCHDOG_DEV="/dev/watchdog"

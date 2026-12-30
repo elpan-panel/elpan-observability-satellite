@@ -1,0 +1,21 @@
+#!/bin/sh
+
+# This file is part of Elpan software.
+#
+# (c) PT Elpan Solusi Digital <https://elpan.io>
+#
+# For the full copyright and license information, please view the LICENSE file
+# that was distributed with this source code.
+
+# elpan-satellite at the shell: the real binary with the environment the
+# service has (endpoint, device id, state directory), as the satellite's
+# user, so that `elpan-satellite id` or `once` read and write its state as
+# the daemon does.
+set -a
+. /run/elpan/satellite.env || exit 1
+set +a
+bin=/usr/local/lib/elpan/elpan-satellite
+if [ "$(id -u)" = 0 ]; then
+	exec su -s /bin/sh elpan-satellite -c 'exec "$0" "$@"' "$bin" "$@"
+fi
+exec "$bin" "$@"

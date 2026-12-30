@@ -1,0 +1,732 @@
+{
+  "resourceMetrics": [
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "elpan.satellite.id",
+            "value": {
+              "stringValue": "sin-home-01"
+            }
+          },
+          {
+            "key": "elpan.satellite.kind",
+            "value": {
+              "stringValue": "oci"
+            }
+          },
+          {
+            "key": "elpan.satellite.version",
+            "value": {
+              "stringValue": "0.1.0"
+            }
+          },
+          {
+            "key": "elpan.net.asn",
+            "value": {
+              "stringValue": "64496"
+            }
+          },
+          {
+            "key": "elpan.net.isp",
+            "value": {
+              "stringValue": "Example Fiber"
+            }
+          },
+          {
+            "key": "elpan.net.type",
+            "value": {
+              "stringValue": "fixed"
+            }
+          },
+          {
+            "key": "network.connection.type",
+            "value": {
+              "stringValue": "wired"
+            }
+          }
+        ]
+      },
+      "scopeMetrics": [
+        {
+          "scope": {
+            "name": "elpan-satellite",
+            "version": "0.1.0"
+          },
+          "metrics": [
+            {
+              "name": "elpan.reach.success",
+              "gauge": {
+                "dataPoints": [
+                  {
+                    "attributes": [
+                      {
+                        "key": "elpan.server.id",
+                        "value": {
+                          "stringValue": "srv1"
+                        }
+                      },
+                      {
+                        "key": "target",
+                        "value": {
+                          "stringValue": "control.srv1.example"
+                        }
+                      },
+                      {
+                        "key": "address",
+                        "value": {
+                          "stringValue": "203.0.113.10"
+                        }
+                      },
+                      {
+                        "key": "family",
+                        "value": {
+                          "stringValue": "ipv4"
+                        }
+                      },
+                      {
+                        "key": "check",
+                        "value": {
+                          "stringValue": "https"
+                        }
+                      }
+                    ],
+                    "timeUnixNano": "1761300000123000000",
+                    "asInt": "1"
+                  },
+                  {
+                    "attributes": [
+                      {
+                        "key": "elpan.server.id",
+                        "value": {
+                          "stringValue": "srv1"
+                        }
+                      },
+                      {
+                        "key": "target",
+                        "value": {
+                          "stringValue": "control.srv1.example"
+                        }
+                      },
+                      {
+                        "key": "address",
+                        "value": {
+                          "stringValue": ""
+                        }
+                      },
+                      {
+                        "key": "family",
+                        "value": {
+                          "stringValue": "ipv4"
+                        }
+                      },
+                      {
+                        "key": "check",
+                        "value": {
+                          "stringValue": "dns"
+                        }
+                      }
+                    ],
+                    "timeUnixNano": "1761300000123000000",
+                    "asInt": "0"
+                  },
+                  {
+                    "attributes": [
+                      {
+                        "key": "elpan.server.id",
+                        "value": {
+                          "stringValue": "srv1"
+                        }
+                      },
+                      {
+                        "key": "target",
+                        "value": {
+                          "stringValue": "control.srv1.example"
+                        }
+                      },
+                      {
+                        "key": "address",
+                        "value": {
+                          "stringValue": "2001:db8::10"
+                        }
+                      },
+                      {
+                        "key": "family",
+                        "value": {
+                          "stringValue": "ipv6"
+                        }
+                      },
+                      {
+                        "key": "check",
+                        "value": {
+                          "stringValue": "https"
+                        }
+                      }
+                    ],
+                    "timeUnixNano": "1761300000123000000",
+                    "asInt": "1"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "elpan.reach.result",
+              "gauge": {
+                "dataPoints": [
+                  {
+                    "attributes": [
+                      {
+                        "key": "elpan.server.id",
+                        "value": {
+                          "stringValue": "srv1"
+                        }
+                      },
+                      {
+                        "key": "target",
+                        "value": {
+                          "stringValue": "control.srv1.example"
+                        }
+                      },
+                      {
+                        "key": "address",
+                        "value": {
+                          "stringValue": "203.0.113.10"
+                        }
+                      },
+                      {
+                        "key": "family",
+                        "value": {
+                          "stringValue": "ipv4"
+                        }
+                      },
+                      {
+                        "key": "check",
+                        "value": {
+                          "stringValue": "https"
+                        }
+                      },
+                      {
+                        "key": "result",
+                        "value": {
+                          "stringValue": "ok"
+                        }
+                      }
+                    ],
+                    "timeUnixNano": "1761300000123000000",
+                    "asInt": "1"
+                  },
+                  {
+                    "attributes": [
+                      {
+                        "key": "elpan.server.id",
+                        "value": {
+                          "stringValue": "srv1"
+                        }
+                      },
+                      {
+                        "key": "target",
+                        "value": {
+                          "stringValue": "control.srv1.example"
+                        }
+                      },
+                      {
+                        "key": "address",
+                        "value": {
+                          "stringValue": ""
+                        }
+                      },
+                      {
+                        "key": "family",
+                        "value": {
+                          "stringValue": "ipv4"
+                        }
+                      },
+                      {
+                        "key": "check",
+                        "value": {
+                          "stringValue": "dns"
+                        }
+                      },
+                      {
+                        "key": "result",
+                        "value": {
+                          "stringValue": "dns_mismatch"
+                        }
+                      }
+                    ],
+                    "timeUnixNano": "1761300000123000000",
+                    "asInt": "1"
+                  },
+                  {
+                    "attributes": [
+                      {
+                        "key": "elpan.server.id",
+                        "value": {
+                          "stringValue": "srv1"
+                        }
+                      },
+                      {
+                        "key": "target",
+                        "value": {
+                          "stringValue": "control.srv1.example"
+                        }
+                      },
+                      {
+                        "key": "address",
+                        "value": {
+                          "stringValue": "2001:db8::10"
+                        }
+                      },
+                      {
+                        "key": "family",
+                        "value": {
+                          "stringValue": "ipv6"
+                        }
+                      },
+                      {
+                        "key": "check",
+                        "value": {
+                          "stringValue": "https"
+                        }
+                      },
+                      {
+                        "key": "result",
+                        "value": {
+                          "stringValue": "no_family"
+                        }
+                      }
+                    ],
+                    "timeUnixNano": "1761300000123000000",
+                    "asInt": "1"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "elpan.reach.duration",
+              "unit": "s",
+              "gauge": {
+                "dataPoints": [
+                  {
+                    "attributes": [
+                      {
+                        "key": "elpan.server.id",
+                        "value": {
+                          "stringValue": "srv1"
+                        }
+                      },
+                      {
+                        "key": "target",
+                        "value": {
+                          "stringValue": "control.srv1.example"
+                        }
+                      },
+                      {
+                        "key": "address",
+                        "value": {
+                          "stringValue": "203.0.113.10"
+                        }
+                      },
+                      {
+                        "key": "family",
+                        "value": {
+                          "stringValue": "ipv4"
+                        }
+                      },
+                      {
+                        "key": "check",
+                        "value": {
+                          "stringValue": "https"
+                        }
+                      },
+                      {
+                        "key": "phase",
+                        "value": {
+                          "stringValue": "connect"
+                        }
+                      }
+                    ],
+                    "timeUnixNano": "1761300000123000000",
+                    "asDouble": 0.02
+                  },
+                  {
+                    "attributes": [
+                      {
+                        "key": "elpan.server.id",
+                        "value": {
+                          "stringValue": "srv1"
+                        }
+                      },
+                      {
+                        "key": "target",
+                        "value": {
+                          "stringValue": "control.srv1.example"
+                        }
+                      },
+                      {
+                        "key": "address",
+                        "value": {
+                          "stringValue": "203.0.113.10"
+                        }
+                      },
+                      {
+                        "key": "family",
+                        "value": {
+                          "stringValue": "ipv4"
+                        }
+                      },
+                      {
+                        "key": "check",
+                        "value": {
+                          "stringValue": "https"
+                        }
+                      },
+                      {
+                        "key": "phase",
+                        "value": {
+                          "stringValue": "tls"
+                        }
+                      }
+                    ],
+                    "timeUnixNano": "1761300000123000000",
+                    "asDouble": 0.045
+                  },
+                  {
+                    "attributes": [
+                      {
+                        "key": "elpan.server.id",
+                        "value": {
+                          "stringValue": "srv1"
+                        }
+                      },
+                      {
+                        "key": "target",
+                        "value": {
+                          "stringValue": "control.srv1.example"
+                        }
+                      },
+                      {
+                        "key": "address",
+                        "value": {
+                          "stringValue": "203.0.113.10"
+                        }
+                      },
+                      {
+                        "key": "family",
+                        "value": {
+                          "stringValue": "ipv4"
+                        }
+                      },
+                      {
+                        "key": "check",
+                        "value": {
+                          "stringValue": "https"
+                        }
+                      },
+                      {
+                        "key": "phase",
+                        "value": {
+                          "stringValue": "ttfb"
+                        }
+                      }
+                    ],
+                    "timeUnixNano": "1761300000123000000",
+                    "asDouble": 0.021
+                  },
+                  {
+                    "attributes": [
+                      {
+                        "key": "elpan.server.id",
+                        "value": {
+                          "stringValue": "srv1"
+                        }
+                      },
+                      {
+                        "key": "target",
+                        "value": {
+                          "stringValue": "control.srv1.example"
+                        }
+                      },
+                      {
+                        "key": "address",
+                        "value": {
+                          "stringValue": "203.0.113.10"
+                        }
+                      },
+                      {
+                        "key": "family",
+                        "value": {
+                          "stringValue": "ipv4"
+                        }
+                      },
+                      {
+                        "key": "check",
+                        "value": {
+                          "stringValue": "https"
+                        }
+                      },
+                      {
+                        "key": "phase",
+                        "value": {
+                          "stringValue": "total"
+                        }
+                      }
+                    ],
+                    "timeUnixNano": "1761300000123000000",
+                    "asDouble": 0.09
+                  },
+                  {
+                    "attributes": [
+                      {
+                        "key": "elpan.server.id",
+                        "value": {
+                          "stringValue": "srv1"
+                        }
+                      },
+                      {
+                        "key": "target",
+                        "value": {
+                          "stringValue": "control.srv1.example"
+                        }
+                      },
+                      {
+                        "key": "address",
+                        "value": {
+                          "stringValue": ""
+                        }
+                      },
+                      {
+                        "key": "family",
+                        "value": {
+                          "stringValue": "ipv4"
+                        }
+                      },
+                      {
+                        "key": "check",
+                        "value": {
+                          "stringValue": "dns"
+                        }
+                      },
+                      {
+                        "key": "phase",
+                        "value": {
+                          "stringValue": "dns"
+                        }
+                      }
+                    ],
+                    "timeUnixNano": "1761300000123000000",
+                    "asDouble": 0.012
+                  },
+                  {
+                    "attributes": [
+                      {
+                        "key": "elpan.server.id",
+                        "value": {
+                          "stringValue": "srv1"
+                        }
+                      },
+                      {
+                        "key": "target",
+                        "value": {
+                          "stringValue": "control.srv1.example"
+                        }
+                      },
+                      {
+                        "key": "address",
+                        "value": {
+                          "stringValue": ""
+                        }
+                      },
+                      {
+                        "key": "family",
+                        "value": {
+                          "stringValue": "ipv4"
+                        }
+                      },
+                      {
+                        "key": "check",
+                        "value": {
+                          "stringValue": "dns"
+                        }
+                      },
+                      {
+                        "key": "phase",
+                        "value": {
+                          "stringValue": "total"
+                        }
+                      }
+                    ],
+                    "timeUnixNano": "1761300000123000000",
+                    "asDouble": 0.012
+                  }
+                ]
+              }
+            },
+            {
+              "name": "elpan.satellite.control.success",
+              "gauge": {
+                "dataPoints": [
+                  {
+                    "attributes": [
+                      {
+                        "key": "family",
+                        "value": {
+                          "stringValue": "ipv4"
+                        }
+                      }
+                    ],
+                    "timeUnixNano": "1761300000123000000",
+                    "asInt": "1"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "elpan.satellite.round.duration",
+              "unit": "s",
+              "gauge": {
+                "dataPoints": [
+                  {
+                    "timeUnixNano": "1761300000123000000",
+                    "asDouble": 1.5
+                  }
+                ]
+              }
+            },
+            {
+              "name": "elpan.satellite.data",
+              "unit": "By",
+              "gauge": {
+                "dataPoints": [
+                  {
+                    "timeUnixNano": "1761300000123000000",
+                    "asInt": "12345"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "elpan.satellite.load",
+              "gauge": {
+                "dataPoints": [
+                  {
+                    "timeUnixNano": "1761300000123000000",
+                    "asDouble": 0.25
+                  }
+                ]
+              }
+            },
+            {
+              "name": "elpan.satellite.undervoltage",
+              "gauge": {
+                "dataPoints": [
+                  {
+                    "timeUnixNano": "1761300000123000000",
+                    "asInt": "0"
+                  }
+                ]
+              }
+            },
+            {
+              "name": "elpan.satellite.offline",
+              "unit": "s",
+              "gauge": {
+                "dataPoints": [
+                  {
+                    "attributes": [
+                      {
+                        "key": "reason",
+                        "value": {
+                          "stringValue": "uplink"
+                        }
+                      }
+                    ],
+                    "timeUnixNano": "1761299940123000000",
+                    "asDouble": 540
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "elpan.satellite.id",
+            "value": {
+              "stringValue": "sin-home-01"
+            }
+          },
+          {
+            "key": "elpan.satellite.kind",
+            "value": {
+              "stringValue": "oci"
+            }
+          },
+          {
+            "key": "elpan.satellite.version",
+            "value": {
+              "stringValue": "0.1.0"
+            }
+          },
+          {
+            "key": "elpan.net.asn",
+            "value": {
+              "stringValue": "0"
+            }
+          },
+          {
+            "key": "elpan.net.isp",
+            "value": {
+              "stringValue": "unattributed"
+            }
+          },
+          {
+            "key": "elpan.net.type",
+            "value": {
+              "stringValue": "unknown"
+            }
+          },
+          {
+            "key": "network.connection.type",
+            "value": {
+              "stringValue": "wired"
+            }
+          }
+        ]
+      },
+      "scopeMetrics": [
+        {
+          "scope": {
+            "name": "elpan-satellite",
+            "version": "0.1.0"
+          },
+          "metrics": [
+            {
+              "name": "elpan.satellite.control.success",
+              "gauge": {
+                "dataPoints": [
+                  {
+                    "attributes": [
+                      {
+                        "key": "family",
+                        "value": {
+                          "stringValue": "ipv6"
+                        }
+                      }
+                    ],
+                    "timeUnixNano": "1761300000123000000",
+                    "asInt": "0"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

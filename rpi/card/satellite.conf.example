@@ -1,0 +1,43 @@
+# satellite.conf: settings for the Elpan reachability satellite.
+#
+# Copy this file to satellite.conf (same folder, the card's top level) and
+# remove the # in front of what you want to set. The box uses Ethernet and
+# DHCP unless told otherwise. The box reads this file at boot: after
+# changing it, unplug the power and plug it in again.
+#
+# One setting per line, NAME=value. Lines starting with # are comments
+# (comments must be on their own line). Quotes around a value are optional.
+# Nothing here is a secret of the satellite's: it makes its own credential
+# and keeps it in elpan/state/ on this card. (A Wi-Fi password, if you set
+# one, is stored here in plain text.)
+
+# The observability server it reports to: the address your operator gives
+# you. Required, unless the image was built with one (elpan/VERSION says
+# "endpoint:"); until it is set the box does not register, and its LED
+# shows 2 long blinks.
+#ELPAN_SATELLITE_ENDPOINT=https://obs.example.net
+
+# A private CA to trust for that server (a lab's), as a PEM file on this
+# card, relative to the card's top level.
+#ELPAN_SATELLITE_CA_FILE=elpan/ca.pem
+
+# Wi-Fi, for a board that has it (Pi Zero W, Pi 3, 4, 5, Zero 2 W) when
+# there is no Ethernet cable. WIFI_COUNTRY is the two-letter country code
+# (it decides the channels allowed). Leave WIFI_PSK out for an open network.
+#WIFI_SSID=MyHomeNetwork
+#WIFI_PSK=the network password
+#WIFI_COUNTRY=ID
+
+# The box's name on the local network (default elpan-satellite).
+#HOSTNAME=elpan-satellite
+
+# Remote access for whoever looks after the box: SSH as root with this
+# public key only (no passwords). Off when not set.
+#SSH_AUTHORIZED_KEY=ssh-ed25519 AAAAC3Nza... you@laptop
+
+# The satellite's log level: debug, info (default) or warn.
+#ELPAN_SATELLITE_LOG=info
+
+# The satellite updates itself once a day from the published image. no turns
+# that off (the box then keeps the binary on this card).
+#AUTO_UPDATE=yes

@@ -1,0 +1,44 @@
+# A quadlet for the satellite: copy to /etc/containers/systemd/ (or, rootless,
+# ~/.config/containers/systemd/), set the endpoint, then
+#   systemctl daemon-reload && systemctl start elpan-satellite
+#   podman exec elpan-satellite elpan-satellite id      # device id, pairing code, state
+# and keep it current with podman-auto-update.timer.
+
+[Unit]
+Description=Elpan reachability satellite
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+Image=ghcr.io/elpan-panel/elpan-satellite:latest
+ContainerName=elpan-satellite
+AutoUpdate=registry
+# Host networking: the satellite measures the host's own network, its IPv6
+# and the resolver its router hands out.
+Network=host
+# The state volume: device id, secret, approval, last config, queue. The same
+# volume is the same satellite; without one it refuses to start.
+Volume=elpan-satellite:/var/lib/elpan-satellite
+Environment=ELPAN_SATELLITE_ENDPOINT=https://obs.example.net
+# A private CA (a lab's):
+#Volume=/etc/elpan-satellite/ca.pem:/etc/elpan-satellite/ca.pem:ro
+#Environment=ELPAN_SATELLITE_CA_FILE=/etc/elpan-satellite/ca.pem
+# A device id the host reads (a Raspberry Pi's rpi-<serial>-<mac>), written
+# by a host unit as ELPAN_SATELLITE_DEVICE=...:
+#EnvironmentFile=/run/elpan-satellite/device.env
+#Environment=ELPAN_SATELLITE_KIND=rpi
+ReadOnly=true
+DropCapability=all
+NoNewPrivileges=true
+HealthCmd=/usr/bin/elpan-satellite health
+HealthInterval=2m
+HealthTimeout=10s
+HealthStartPeriod=1m
+HealthOnFailure=kill
+
+[Service]
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target default.target

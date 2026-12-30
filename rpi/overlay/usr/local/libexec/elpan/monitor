@@ -1,0 +1,263 @@
+#!/bin/sh
+
+# This file is part of Elpan software.
+#
+# (c) PT Elpan Solusi Digital <https://elpan.io>
+#
+# For the full copyright and license information, please view the LICENSE file
+# that was distributed with this source code.
+
+# shellcheck shell=busybox
+# The appliance's monitor (the elpan-monitor service, as root):
+#
+# - every 5 s, the status LED from the link, the address, the clock and the
+#   satellite's /healthz (led codes);
+# - every 10 s, the satellite's identity files compared with what is on the
+#   card, and written back when they changed (first start, approval, a new
+#   credential after a revoke): the card is remounted read-write for that
+#   moment only;
+# - a satellite whose /healthz says it is stuck is restarted;
+# - /etc/issue (above the console's login prompt) names the device, its
+#   pairing code and its state;
+# - once a day (the first time 10-20 min after boot), elpan-update.
+#
+#   monitor            the loop
+#   monitor --once     one pass: LED and identity sync (tests)
+#   monitor --sync     the identity sync only
+#   monitor --status   print the LED code it would show
+. /usr/local/libexec/elpan/lib.sh
+
+LED=/usr/local/libexec/elpan/led
+UPDATE=/usr/local/sbin/elpan-update
+RESTART_CMD=${ELPAN_RESTART_CMD:-rc-service elpan-satellite restart}
+TICK=5
+
+uptime_s() { cut -d. -f1 /proc/uptime; }
+
+link_up() {
+	local i c
+	for i in /sys/class/net/*; do
+		[ "${i##*/}" = lo ] && continue
+		c=$(cat "$i/carrier" 2>/dev/null) || continue
+		[ "$c" = 1 ] && return 0
+	done
+	return 1
+}
+
+has_address() {
+	ip -4 -o addr show scope global 2>/dev/null | grep -v ' 169\.254\.' | grep -q ' inet ' && return 0
+	ip -6 -o addr show scope global 2>/dev/null | grep -v tentative | grep -q ' inet6 '
+}
+
+# status sets CODE (the LED code) and HEALTH_RC (0 ok, 1 not answering, 2
+# overdue), and leaves the /healthz JSON in HEALTH_JSON.
+status() {
+	HEALTH_JSON=$(health)
+	HEALTH_RC=$?
+	if [ -e "$ELPAN_RUN/unconfigured" ]; then
+		CODE=unconfigured
+		return
+	fi
+	if ! link_up; then
+		CODE=nolink
+		return
+	fi
+	if ! has_address; then
+		CODE=noaddr
+		return
+	fi
+	if [ "$HEALTH_RC" != 0 ]; then
+		CODE=attention
+		return
+	fi
+	local state offline queued last
+	state=$(echo "$HEALTH_JSON" | json_field state)
+	offline=$(echo "$HEALTH_JSON" | json_field offline)
+	queued=$(echo "$HEALTH_JSON" | json_field queued)
+	last=$(echo "$HEALTH_JSON" | json_field last_round)
+	case "$state" in
+	rejected | closed) CODE=attention ;;
+	pending) CODE=pending ;;
+	approved)
+		if [ "$offline" = true ] || [ "${queued:-0}" -gt 0 ] 2>/dev/null; then
+			CODE=unreachable
+		elif [ -z "$last" ] && ! clock_synced; then
+			CODE=notime
+		else
+			CODE=ok
+		fi
+		;;
+	*) # no answer from the central server yet
+		if clock_synced; then CODE=unreachable; else CODE=notime; fi
+		;;
+	esac
+}
+
+BLINKER=
+SHOWN=
+show() {
+	[ "$1" = "$SHOWN" ] && return
+	if [ -n "$BLINKER" ]; then
+		kill "$BLINKER" 2>/dev/null
+		BLINKER=
+	fi
+	"$LED" set "$1"
+	if [ $? = 3 ]; then
+		"$LED" blink "$1" &
+		BLINKER=$!
+	fi
+	SHOWN=$1
+}
+
+# identity_text: what someone preparing boxes reads off the card for the
+# label, and what the console shows.
+identity_text() {
+	local device pairing state id endpoint
+	device=$(echo "$HEALTH_JSON" | json_field device)
+	pairing=$(echo "$HEALTH_JSON" | json_field pairing)
+	state=$(echo "$HEALTH_JSON" | json_field state)
+	id=$(echo "$HEALTH_JSON" | json_field id)
+	endpoint=$(sed -n "s/^ELPAN_SATELLITE_ENDPOINT='\(.*\)'$/\1/p" "$ELPAN_RUN/satellite.env" 2>/dev/null)
+	[ -n "$device" ] || device=$(sed -n "s/^ELPAN_SATELLITE_DEVICE='\(.*\)'$/\1/p" "$ELPAN_RUN/satellite.env" 2>/dev/null)
+	if [ -e "$ELPAN_RUN/unconfigured" ]; then
+		# The satellite is not running: what `elpan-satellite id` said.
+		[ -n "$device" ] || device=$(sed -n 's/^device: *//p' "$ELPAN_RUN/unconfigured")
+		[ -n "$pairing" ] || pairing=$(sed -n 's/^pairing: *//p' "$ELPAN_RUN/unconfigured")
+		state="not configured"
+		endpoint="missing: set ELPAN_SATELLITE_ENDPOINT=https://... in satellite.conf on this card (your operator gives the address), then restart the box"
+	fi
+	[ -n "$id" ] && state="approved as $id"
+	echo "Elpan reachability satellite"
+	echo "device:   ${device:-unknown}"
+	echo "pairing:  ${pairing:-unknown}"
+	echo "state:    ${state:-unknown}"
+	echo "endpoint: ${endpoint:-unknown}"
+	echo "written:  $(date -u '+%Y-%m-%d %H:%M:%S') UTC$(clock_synced || echo ' (clock not synchronised)')"
+}
+
+write_issue() {
+	{
+		echo
+		identity_text | sed 's/\\/\\\\/g'
+		echo
+	} >/etc/issue.tmp 2>/dev/null && mv -f /etc/issue.tmp /etc/issue 2>/dev/null
+}
+
+# sync_identity: the identity files that differ from the card's copy (kept
+# in RAM in card-state/), written to the card in one read-write window.
+sync_identity() {
+	local f changed='' stage ok=1
+	for f in $ELPAN_IDENTITY_FILES; do
+		[ -s "$ELPAN_STATE/$f" ] || continue
+		cmp -s "$ELPAN_STATE/$f" "$ELPAN_RUN/card-state/$f" 2>/dev/null || changed="$changed $f"
+	done
+	[ -n "$changed" ] || return 0
+	stage="$ELPAN_RUN/stage"
+	rm -rf "$stage"
+	mkdir -p "$stage" "$ELPAN_RUN/card-state"
+	chmod 0700 "$stage"
+	for f in $changed; do
+		cp "$ELPAN_STATE/$f" "$stage/$f" || return 1
+	done
+	[ -n "${HEALTH_JSON:-}" ] || HEALTH_JSON=$(health)
+	identity_text >"$stage/identity.txt"
+	card_begin || return 1
+	for f in $changed; do
+		card_put "$stage/$f" "elpan/state/$f" || ok=
+	done
+	card_put "$stage/identity.txt" elpan/identity.txt || ok=
+	card_end || ok=
+	if [ -n "$ok" ]; then
+		for f in $changed; do
+			cp "$stage/$f" "$ELPAN_RUN/card-state/$f"
+		done
+		log "identity written to the card:$changed"
+	else
+		warn "could not write the identity to the card (will retry)"
+	fi
+	write_issue
+	rm -rf "$stage"
+	[ -n "$ok" ]
+}
+
+case "${1:-}" in
+--status)
+	status
+	echo "$CODE"
+	exit 0
+	;;
+--sync)
+	sync_identity
+	exit $?
+	;;
+--once)
+	status
+	show "$CODE"
+	sync_identity
+	exit $?
+	;;
+"") ;;
+*)
+	echo "usage: monitor [--once|--sync|--status]" >&2
+	exit 2
+	;;
+esac
+
+trap '[ -n "$BLINKER" ] && kill "$BLINKER" 2>/dev/null; exit 0' TERM INT
+
+next_update=$(($(uptime_s) + 600 + $(rand 600)))
+stuck=0
+last_restart=0
+n=0
+log "monitor started"
+while :; do
+	status
+	show "$CODE"
+
+	# The console's login prompt names the box (for whoever plugs in a screen).
+	if [ "$HEALTH_RC" = 0 ]; then
+		key=
+		for k in device pairing state id; do
+			key="$key|$(echo "$HEALTH_JSON" | json_field "$k")"
+		done
+		if [ "$key" != "${issue_key:-}" ]; then
+			write_issue
+			issue_key=$key
+		fi
+	fi
+
+	n=$((n + 1))
+	if [ $((n % 2)) = 0 ]; then
+		sync_identity
+	fi
+
+	# Stuck: /healthz has been overdue (by 15 min) for three checks.
+	if [ "$HEALTH_RC" = 2 ]; then
+		stuck=$((stuck + 1))
+		up=$(uptime_s)
+		if [ "$stuck" -ge 3 ] && [ $((up - last_restart)) -ge 600 ]; then
+			warn "the satellite is stuck (/healthz overdue); restarting it"
+			# shellcheck disable=SC2086
+			$RESTART_CMD >/dev/null 2>&1
+			last_restart=$up
+			stuck=0
+		fi
+	else
+		stuck=0
+	fi
+
+	up=$(uptime_s)
+	if [ "$up" -ge "$next_update" ]; then
+		if [ "$(cat "$ELPAN_RUN/auto-update" 2>/dev/null)" = no ] || [ -e "$ELPAN_RUN/unconfigured" ]; then
+			# (not configured: no satellite runs to check an update with)
+			next_update=$((up + 86400))
+		elif "$UPDATE" --auto; then
+			next_update=$(($(uptime_s) + 86400 + $(rand 3600)))
+		else
+			next_update=$(($(uptime_s) + 3600 + $(rand 600)))
+		fi
+		SHOWN= # the update may have taken a while: show the code again
+	fi
+
+	sleep "$TICK"
+done

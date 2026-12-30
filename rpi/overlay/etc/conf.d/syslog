@@ -1,0 +1,2 @@
+# Logs in a 256 KB ring buffer in RAM (read with logread), never on the card.
+SYSLOGD_OPTS="-t -C256"

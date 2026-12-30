@@ -1,0 +1,4 @@
+alpine-base
+chrony
+dhcpcd
+ca-certificates-bundle

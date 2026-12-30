@@ -1,0 +1,25 @@
+#!/sbin/openrc-run
+# The appliance's monitor: the status LED, writing the satellite's identity
+# back to the card when it changes, restarting a stuck satellite, the daily
+# update.
+
+name="elpan-monitor"
+description="Elpan satellite status LED, identity sync and updates"
+supervisor=supervise-daemon
+command=/usr/local/libexec/elpan/monitor
+respawn_delay=10
+respawn_max=0
+output_logger="logger -t elpan-monitor -p daemon.info"
+error_logger="logger -t elpan-monitor -p daemon.notice"
+
+depend() {
+	need elpan-setup
+	after elpan-satellite
+	use logger
+}
+
+stop_post() {
+	# Back to the kernel's card-activity trigger, as at boot.
+	/usr/local/libexec/elpan/led reset 2>/dev/null
+	return 0
+}

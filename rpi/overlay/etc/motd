@@ -1,0 +1,12 @@
+
+Elpan reachability satellite (Alpine Linux, running from RAM).
+
+  elpan-satellite id         device id, pairing code, registration state
+  elpan-satellite once       one round, printed (sends nothing)
+  rc-service elpan-satellite status
+  logread | tail             the log (in RAM)
+  cat /media/*/elpan/identity.txt
+
+Changes made here are lost at reboot. Settings go in satellite.conf on the
+card; see README.txt there.
+

@@ -1,0 +1,11 @@
+/out/
+/.cache/
+/.gradle/
+/build/
+/app/build/
+/app/libs/
+/local.properties
+/keystore.properties
+*.jks
+*.keystore
+/signing/

@@ -1,0 +1,7 @@
+.git
+.gitignore
+elpan-satellite
+dist
+out
+examples
+*.md

@@ -1,0 +1,6 @@
+/elpan-satellite
+/dist/
+/out/
+*.test
+/rpi/out/
+/rpi/.cache/

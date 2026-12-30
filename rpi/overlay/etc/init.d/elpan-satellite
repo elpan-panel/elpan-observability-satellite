@@ -1,0 +1,19 @@
+#!/sbin/openrc-run
+# The reachability satellite, natively (the static binary elpan-setup copied
+# from the card), as its own user, with its state in RAM.
+
+name="elpan-satellite"
+description="Elpan reachability satellite"
+supervisor=supervise-daemon
+command=/usr/local/libexec/elpan/satellite-run
+command_user="elpan-satellite:elpan-satellite"
+respawn_delay=30
+respawn_max=0
+output_logger="logger -t elpan-satellite -p daemon.info"
+error_logger="logger -t elpan-satellite -p daemon.notice"
+
+depend() {
+	need elpan-setup
+	use net dns logger ntp-client
+	after net dhcpcd wpa_supplicant ntp-client
+}

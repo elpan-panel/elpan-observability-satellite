@@ -1,0 +1,106 @@
+#!/bin/sh
+
+# This file is part of Elpan software.
+#
+# (c) PT Elpan Solusi Digital <https://elpan.io>
+#
+# For the full copyright and license information, please view the LICENSE file
+# that was distributed with this source code.
+
+# shellcheck shell=busybox
+# The status LED (the green activity LED, ACT; led0 on older kernels).
+#
+#   led set CODE     show CODE with the kernel's pattern trigger (no CPU);
+#                    exit 3 when that trigger is not available
+#   led blink CODE   show CODE by toggling the LED from this shell, forever
+#                    (the fallback; the monitor runs it in the background)
+#   led reset        back to the kernel's default trigger (card activity)
+#   led codes        print the codes
+#
+# Codes (README.md "The status LED"):
+#   ok           on, with a short dip every 5 s
+#   nolink       1 blink, pause: no network cable (or Wi-Fi not associated)
+#   noaddr       2 blinks, pause: a link but no address from the router
+#   notime       3 blinks, pause: the clock is not synchronised yet
+#   unreachable  4 blinks, pause: the central server cannot be reached
+#   pending      slow blink, 1 s on, 1 s off: waiting for approval
+#   attention    fast flicker: the satellite is not running, is stuck, or
+#                was rejected
+#   unconfigured 2 long blinks, pause: no endpoint (ELPAN_SATELLITE_ENDPOINT
+#                in satellite.conf on the card)
+. /usr/local/libexec/elpan/lib.sh
+
+led_dir() {
+	if [ -n "${ELPAN_LED_DIR:-}" ]; then
+		echo "$ELPAN_LED_DIR"
+		return 0
+	fi
+	local d
+	for d in /sys/class/leds/ACT /sys/class/leds/led0; do
+		[ -d "$d" ] && { echo "$d"; return 0; }
+	done
+	return 1
+}
+
+# phases CODE prints on/off durations in ms, alternating, starting with on.
+phases() {
+	case "$1" in
+	ok) echo "4800 200" ;;
+	nolink) echo "250 1750" ;;
+	noaddr) echo "250 350 250 1750" ;;
+	notime) echo "250 350 250 350 250 1750" ;;
+	unreachable) echo "250 350 250 350 250 350 250 1750" ;;
+	pending) echo "1000 1000" ;;
+	attention) echo "100 100" ;;
+	unconfigured) echo "800 300 800 1800" ;;
+	*) return 1 ;;
+	esac
+}
+
+DIR=$(led_dir) || exit 0 # no LED: nothing to show
+MAX=$(cat "$DIR/max_brightness" 2>/dev/null) || MAX=1
+[ -n "$MAX" ] && [ "$MAX" -gt 0 ] 2>/dev/null || MAX=1
+
+case "${1:-}" in
+set)
+	p=$(phases "${2:-}") || { echo "led: unknown code ${2:-}" >&2; exit 2; }
+	if ! grep -qw pattern "$DIR/trigger" 2>/dev/null; then
+		modprobe -q ledtrig_pattern 2>/dev/null
+		grep -qw pattern "$DIR/trigger" 2>/dev/null || exit 3
+	fi
+	# Steps, not ramps: each phase is "level duration level 0".
+	pat=
+	on=1
+	for ms in $p; do
+		if [ "$on" = 1 ]; then lvl=$MAX; on=0; else lvl=0; on=1; fi
+		pat="$pat $lvl $ms $lvl 0"
+	done
+	echo pattern >"$DIR/trigger" || exit 3
+	echo "${pat# }" >"$DIR/pattern" || exit 3
+	echo -1 >"$DIR/repeat" 2>/dev/null
+	exit 0
+	;;
+blink)
+	p=$(phases "${2:-}") || { echo "led: unknown code ${2:-}" >&2; exit 2; }
+	secs=$(echo "$p" | awk '{ for (i = 1; i <= NF; i++) printf "%.3f ", $i / 1000 }')
+	echo none >"$DIR/trigger" 2>/dev/null
+	while :; do
+		on=1
+		for s in $secs; do
+			if [ "$on" = 1 ]; then echo "$MAX"; on=0; else echo 0; on=1; fi >"$DIR/brightness"
+			sleep "$s"
+		done
+	done
+	;;
+reset)
+	echo mmc0 >"$DIR/trigger" 2>/dev/null || echo default-on >"$DIR/trigger" 2>/dev/null
+	exit 0
+	;;
+codes)
+	sed -n '/^# Codes/,/^\. /s/^#   \([a-z]\)/\1/p' "$0"
+	;;
+*)
+	echo "usage: led set|blink CODE | led reset | led codes" >&2
+	exit 2
+	;;
+esac

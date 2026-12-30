@@ -1,0 +1,6 @@
+# Raspberry Pi firmware settings for the Elpan satellite (config.txt, which
+# Alpine overwrites on upgrade, includes this file).
+#
+# A serial console on the GPIO header (pins 8 and 10, 115200 baud): uncomment
+# the next line and add console=serial0,115200 to cmdline.txt.
+#enable_uart=1

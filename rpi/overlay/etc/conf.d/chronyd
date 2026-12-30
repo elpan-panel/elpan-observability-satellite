@@ -1,0 +1,3 @@
+# Started in the foreground under OpenRC, so that boot never waits for NTP
+# (a network that blocks it would otherwise hold the boot up).
+FAST_STARTUP=yes
