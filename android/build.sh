@@ -24,6 +24,21 @@ gomobile bind -target=android/arm64,android/arm -androidapi 26 \
 	-ldflags "-s -w -X github.com/elpan-panel/elpan-observability-satellite/version.Version=${VERSION}" \
 	-o /src/android/app/libs/satellite.aar .
 
+# What is linked into it, for the app's licenses (LicenseTexts in
+# app/build.gradle.kts): "go <version>", then "<module> <version>" each
+libs=/src/android/app/libs
+unzip -p "$libs/satellite.aar" jni/arm64-v8a/libgojni.so > "$libs/libgojni.so"
+go version -m "$libs/libgojni.so" | awk '
+	NR == 1 { print "go", $2 }
+	$1 == "dep" && $2 !~ /^github\.com\/elpan-panel\// { print $2, $3 }' > "$libs/go-modules.txt"
+rm "$libs/libgojni.so"
+grep -q '^go go' "$libs/go-modules.txt" && grep -q '^golang.org/x/' "$libs/go-modules.txt" || {
+	echo "the Go modules in the core cannot be read" >&2
+	exit 1
+}
+mkdir -p "$libs/go"
+cp "$(go env GOROOT)/LICENSE" "$(go env GOROOT)/PATENTS" "$libs/go/"
+
 cd /src/android
 # Its own project cache: an editor's Gradle on the host may hold android/.gradle.
 gradle --no-daemon --console=plain -q --project-cache-dir /src/android/.cache/gradle-project "$GRADLE_TASK" \

@@ -286,4 +286,6 @@ the code, not the Elpan name and logos, which are trademarks of PT Elpan
 Solusi Digital.
 
 The dependencies' licenses are in `third_party/licenses/`, and in the image
-under `/usr/share/licenses/elpan-satellite/`.
+under `/usr/share/licenses/elpan-satellite/`. The Android app shows its own
+under "Open-source licenses": the same texts, with those of what only the app
+has (`third_party/android/`; [android/README.md](android/README.md)).

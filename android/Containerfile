@@ -1,10 +1,10 @@
 # The Android spike's build environment: JDK, Android SDK (platform,
 # build-tools, NDK), Go, gomobile/gobind, Gradle. Every version is pinned
 # and every download checked. Build with `make -C android image`.
-FROM docker.io/library/eclipse-temurin:17.0.20_8-jdk-noble
+FROM docker.io/library/eclipse-temurin:17.0.21.1_2-jdk-noble
 
-ARG GO_VERSION=1.27.3
-ARG GO_SHA256=65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40
+ARG GO_VERSION=1.27.5
+ARG GO_SHA256=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
 ARG CMDLINE_TOOLS=13114758
 ARG CMDLINE_TOOLS_SHA1=5fdcc763663eefb86a5b8879697aa6088b041e70
 ARG ANDROID_PLATFORM=android-35
@@ -38,7 +38,7 @@ RUN curl -fsSLo /tmp/clt.zip https://dl.google.com/android/repository/commandlin
  && sdkmanager --install "platforms;${ANDROID_PLATFORM}" "build-tools;${BUILD_TOOLS}" "ndk;${NDK_VERSION}" >/dev/null \
  && rm -rf /root/.android
 # AGP wants platform-tools too; installed here or it is fetched on every build.
-ARG PLATFORM_TOOLS=37.0.1
+ARG PLATFORM_TOOLS=37.0.3
 RUN sdkmanager --install "platform-tools" >/dev/null \
  && grep -q "Pkg.Revision=${PLATFORM_TOOLS}" /opt/android-sdk/platform-tools/source.properties \
  && rm -rf /root/.android

@@ -181,6 +181,10 @@ Nothing is sent until you tap Register on the next screen. To stop, uninstall th
             setTextIsSelectable(true)
             setPadding(0, pad / 2, 0, 0)
         }
+        val licenses = Button(this).apply {
+            text = "Open-source licenses"
+            setOnClickListener { startActivity(Intent(this@MainActivity, LicensesActivity::class.java)) }
+        }
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
@@ -198,6 +202,7 @@ Nothing is sent until you tap Register on the next screen. To stop, uninstall th
             addView(battery)
             addView(appSettings)
             addView(networks)
+            addView(licenses)
         }
         setContentView(ScrollView(this).apply { fitsSystemWindows = true; addView(col) })
         syncControls()

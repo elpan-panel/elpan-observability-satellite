@@ -36,6 +36,12 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".LicensesActivity"
+            android:exported="false"
+            android:label="Open-source licenses"
+            android:parentActivityName=".MainActivity" />
+
         <service
             android:name=".SatelliteService"
             android:exported="false"

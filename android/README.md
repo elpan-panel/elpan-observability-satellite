@@ -138,12 +138,12 @@ make -C android apk       # the debug APK: android/out/elpan-satellite-<version>
 make -C android release   # the release APK, signed with android/signing/: android/out/elpan-satellite-<version>.apk
 make -C android test      # the Go side's host tests (platform/android, satellite, mobile)
 make -C android clean
-podman rmi localhost/elpan-satellite-android-build:1   # to rebuild the build image
+podman rmi localhost/elpan-satellite-android-build:2   # to rebuild the build image
 ```
 
 Everything builds in podman (`Containerfile`: Temurin JDK 17 on Ubuntu
-noble, Go 1.27.3, Android command-line tools 19.0 with the licences accepted
-inside, platform android-35, build-tools 35.0.0, platform-tools 37.0.1, NDK
+noble, Go 1.27.5, Android command-line tools 19.0 with the licences accepted
+inside, platform android-35, build-tools 35.0.0, platform-tools 37.0.3, NDK
 r27d, Gradle 8.11.1, gomobile/gobind at x/mobile
 `v0.0.0-20261011034528-197770444867`; AGP 8.7.3, Kotlin 2.1.0 and
 androidx.work 2.9.1 from the Gradle files). Every download is checked. The
@@ -158,9 +158,10 @@ gomobile's classes are reached through JNI by name.
 
 **Versions.** `versionName` is the satellite's version (`BASE_VERSION` of
 the top Makefile and the commit, as the image's). `versionCode` must grow
-with every release, or phones refuse the update: it is the number of
-commits on the branch, which only grows on `main` as long as `main` is
-never rewritten. Releases are built from `main`, from a commit (`make
+with every release, or phones refuse the update: it is 100 and the number
+of commits on the branch, which only grows on `main` as long as `main` is
+never rewritten (releases older than this repository's history went up to
+42). Releases are built from `main`, from a commit (`make
 release` refuses uncommitted changes), and `scripts/publish.sh` refuses an
 APK whose versionCode is not above the published one.
 
@@ -244,7 +245,7 @@ id.elpan.satellite`. Updating an installed app the same way
 |---|---|
 | `../platform/android/` | the `platform.Platform` of one Android network (in the core module; host-tested with a fake bind) |
 | `../mobile/` | the gomobile binding (its own module, so `golang.org/x/mobile` stays out of the core's `go.mod`): registrar, the two agents, the modes, the sealed secret, the app's status |
-| `app/src/main/java/id/elpan/satellite/` | `AndroidHost` (networks, the cellular request, Keystore, log), `Satellite` (settings, modes), `SatelliteService` (dedicated), `RoundWorker` (background), `BootReceiver`, `MainActivity` |
+| `app/src/main/java/id/elpan/satellite/` | `AndroidHost` (networks, the cellular request, Keystore, log), `Satellite` (settings, modes), `SatelliteService` (dedicated), `RoundWorker` (background), `BootReceiver`, `MainActivity`, `LicensesActivity` |
 
 ## The spike (2026-10-24)
 
